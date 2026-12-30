@@ -132,6 +132,7 @@ h1, h2, h3, p { margin: 0; }
 .g-civic { --tone: #556B82; --tint: #E8EDF2; }
 .g-culture { --tone: #B0506E; --tint: #F8E5EC; }
 .g-bus { --tone: #D96816; --tint: #FCEBDA; }
+.g-hotel { --tone: #6D4C9E; --tint: #EDE6F7; }
 
 /* Map markers */
 .place-pin { width: 36px; height: 44px; border: 0; background: transparent; padding: 0; position: relative; filter: drop-shadow(0 5px 6px rgba(10,25,40,.28)); transition: transform .15s; cursor: pointer; }
@@ -532,7 +533,7 @@ button.meta-chip { border: 0; cursor: pointer; font-family: inherit; }
 }
 [data-theme="dark"] .g-sight { --tint: #41271F; } [data-theme="dark"] .g-mosque { --tint: #14373B; --tone: #2FA3AD; } [data-theme="dark"] .g-museum { --tint: #32274A; --tone: #A681DA; }
 [data-theme="dark"] .g-park { --tint: #1D3626; --tone: #58AC76; } [data-theme="dark"] .g-shop { --tint: #3B2E14; --tone: #D59A33; } [data-theme="dark"] .g-transit { --tint: #1C3248; --tone: #6AA9E8; }
-[data-theme="dark"] .g-civic { --tint: #28333D; --tone: #8FA5BC; } [data-theme="dark"] .g-culture { --tint: #41232E; --tone: #D77A97; } [data-theme="dark"] .g-bus { --tint: #44291B; --tone: #F08A45; }
+[data-theme="dark"] .g-civic { --tint: #28333D; --tone: #8FA5BC; } [data-theme="dark"] .g-culture { --tint: #41232E; --tone: #D77A97; } [data-theme="dark"] .g-bus { --tint: #44291B; --tone: #F08A45; } [data-theme="dark"] .g-hotel { --tint: #302446; --tone: #B092E6; }
 [data-theme="dark"] .dock { background: rgba(10,16,21,.95); }
 [data-theme="dark"] .mode-seg button.active { background: var(--solid); }
 [data-theme="dark"] .pick-locate .pick-main small { color: var(--muted); }
