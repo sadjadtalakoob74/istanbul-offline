@@ -8,3 +8,11 @@ data-src/gtfs/
 data-src/pmtiles/
 data-src/*.zip
 data-src/*.pbf
+
+# Raw IBB/OSM downloads (scripts/prepare_gtfs.mjs fetches them)
+data-src/ibb/
+
+# Signing keys
+*.jks
+*.keystore
+keystore.properties

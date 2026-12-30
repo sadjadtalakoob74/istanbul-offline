@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -27,6 +28,7 @@ import android.widget.TextView;
 public class MainActivity extends Activity {
     private static final int REQUEST_LOCATION = 4101;
     private static final int CREAM = 0xFFF7F2EA;
+    private static final int DARK = 0xFF151D24;
 
     private WebView webView;
     private AssetServer server;
@@ -36,9 +38,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(CREAM);
-        getWindow().setNavigationBarColor(0xFF12212E);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        boolean systemDark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        applyBars(systemDark);
 
         try {
             server = new AssetServer(getAssets());
@@ -49,7 +50,7 @@ public class MainActivity extends Activity {
         }
 
         webView = new WebView(this);
-        webView.setBackgroundColor(CREAM);
+        webView.setBackgroundColor(systemDark ? DARK : CREAM);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -65,6 +66,17 @@ public class MainActivity extends Activity {
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                // The user can choose light or dark inside the app; make the system bars match.
+                view.evaluateJavascript("document.documentElement.dataset.theme", new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String theme) {
+                        applyBars("\"dark\"".equals(theme));
+                    }
+                });
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return handleNavigation(request.getUrl());
@@ -86,6 +98,12 @@ public class MainActivity extends Activity {
 
         setContentView(webView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         webView.loadUrl("http://127.0.0.1:" + server.getPort() + "/index.html");
+    }
+
+    private void applyBars(boolean dark) {
+        getWindow().setStatusBarColor(dark ? DARK : CREAM);
+        getWindow().setNavigationBarColor(dark ? DARK : 0xFF12212E);
+        getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
     }
 
     /** Keep the local app inside the WebView; open ordinary web links in the browser. */

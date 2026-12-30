@@ -94,12 +94,12 @@
       // While walking to a stop or changing between stops, show that step first and name the ride that follows.
       const cur = steps[current], lg = r.legs[next.legIndex];
       instrEl.textContent = cur.text;
-      subEl.textContent = 'then ' + lg.code + ' ' + (lg.type === 'bus' ? 'bus' : lg.typeLabel) + (distToNext > 8 ? ' · in ' + App.fmtDist(distToNext) : '');
+      subEl.textContent = 'then ' + (lg.type === 'ferry' ? lg.operator + ' ferry' : lg.code + ' ' + (lg.type === 'bus' ? 'bus' : lg.typeLabel)) + (distToNext > 8 ? ' · in ' + App.fmtDist(distToNext) : '');
       ic = iconNameFor(cur.maneuver); bg = '#0D6E78';
     } else {
       instrEl.textContent = next.text;
       subEl.textContent = distToNext > 8 ? 'in ' + App.fmtDist(distToNext) : 'now';
-      if (next.maneuver === 'ride' && next.legIndex != null && r.legs && r.legs[next.legIndex]) { const lg = r.legs[next.legIndex]; bg = lg.color; ic = lg.type === 'bus' ? 'bus' : 'transit'; }
+      if (next.maneuver === 'ride' && next.legIndex != null && r.legs && r.legs[next.legIndex]) { const lg = r.legs[next.legIndex]; bg = lg.color; ic = lg.type === 'bus' ? 'bus' : lg.type === 'ferry' ? 'ferry' : 'transit'; }
     }
     iconEl.innerHTML = App.icon(ic); iconEl.style.background = bg;
     $('#navTime').textContent = remaining < 20 ? 'under 1 min' : App.fmtDur(remainTime);
@@ -131,7 +131,7 @@
     const from = { name: 'Current location', lat: lat, lon: lon, type: 'current', group: 'transit' }, to = nv.route.to;
     try {
       let result;
-      if (nv.route.mode === 'transit') result = App.R.routeTransit(S.lines, from, to, S.busNet);
+      if (nv.route.mode === 'transit') result = App.R.routeTransit(S.lines, from, to, S.busNet, { without: S.route.without });
       else result = await App.R.routeRoad(nv.route.mode, from, to);
       if (S.nav !== nv || !nv.active) return;
       if (result && !result.error) {

@@ -33,7 +33,13 @@ final class AssetServer {
     }
 
     void start() throws IOException {
-        serverSocket = new ServerSocket(0, 96, InetAddress.getByName("127.0.0.1"));
+        // Browser storage belongs to one address, so keep the same port to remember settings such as the theme.
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        try {
+            serverSocket = new ServerSocket(47831, 96, loopback);
+        } catch (IOException busy) {
+            serverSocket = new ServerSocket(0, 96, loopback);
+        }
         pool = Executors.newCachedThreadPool();
         running = true;
         acceptThread = new Thread(new Runnable() {

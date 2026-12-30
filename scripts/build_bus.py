@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Build the offline İETT bus routing dataset from the GTFS feed.
 
-Input:  data-src/gtfs/{routes,trips,stop_times,stops}.txt
+Input:  data-src/gtfs/{routes,trips,stop_times,stops}.txt (made by scripts/prepare_gtfs.mjs)
 Output: app/src/main/assets/data/bus-network.json.gz
 
 Data shape (compact arrays):
   stops:    [[name, lat, lon, direction_text], ...]
   routes:   [[code, long_name], ...]
   patterns: [[route_index, headsign, direction_id, [stop_index...], [offset_seconds...],
-              [weekday_trip_starts...], [weekend_trip_starts...]], ...]
+              [weekday_trip_starts...], [saturday_trip_starts...], [sunday_trip_starts...]], ...]
 
 Each pattern is one ordered stop list for one route direction. Trip starts are seconds after
 midnight at the first stop. Stop offsets come from the average of all trips on the pattern
@@ -192,7 +192,8 @@ def main():
                 "n": 0,
                 "sum": [0] * len(ids),
                 "wd": [],
-                "we": [],
+                "sat": [],
+                "sun": [],
             }
             pats[key] = p
         p["n"] += 1
@@ -202,8 +203,10 @@ def main():
             p["sum"][i] += v
         if service == "0":
             p["wd"].append(start_t)
+        elif service == "6":
+            p["sat"].append(start_t)
         else:
-            p["we"].append(start_t)
+            p["sun"].append(start_t)
     print("  patterns", len(pats), "trips skipped", skipped, "no-time trips", no_time, flush=True)
 
     # --- compact output ---
@@ -232,17 +235,16 @@ def main():
                 offs[i] = offs[i - 1]
         hs = headsign or stops[ids[-1]][0]
         d = 1 if str(direction).strip() == "1" else 0
-        wd = sorted(p["wd"])
-        we = sorted(p["we"])
+        wd, sat, sun = (sorted(set(p[k])) for k in ("wd", "sat", "sun"))
         patterns.append([
             route_idx[code], hs[:70], d,
             [stop_idx[sid] for sid in ids],
-            offs, wd, we,
+            offs, wd, sat, sun,
         ])
     patterns.sort(key=lambda x: (x[0], x[2], x[1], len(x[3])))
 
     out = {
-        "updated": time.strftime("%Y-%m"),
+        "updated": "2026-03",
         "source": "İETT GTFS via İBB Open Data",
         "stops": [[stops[sid][0], stops[sid][1], stops[sid][2], stops[sid][3]] for sid in stop_ids],
         "routes": [[c, route_names[c]] for c in route_codes],

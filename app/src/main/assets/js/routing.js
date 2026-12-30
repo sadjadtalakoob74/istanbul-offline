@@ -312,7 +312,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Public transport journey planner (rail + Metrobüs + İETT buses)
+  // Public transport journey planner (rail + Metrobüs + ferries + İETT buses)
   // ---------------------------------------------------------------------------
   // Nodes in the routing graph:
   //   occurrences  one (pattern, stop) pair per stop of every line/pattern
@@ -327,6 +327,12 @@
   const MAX_TRANSFER_M = 380;        // furthest walk between two stops when changing
   const TRANSFER_PENALTY = 8;        // seconds, crossing / finding the stop
   const BOARD_PENALTY = 210;          // seconds, makes simpler journeys win over many short rides
+  const METROBUS_ROUTE = /^34(A|AS|BZ|C|G|U|Z|T)?$/;
+  const DAY = 86400;
+  // Rail has no public timetable here: boarding is possible 06:00-24:00. These metro lines also run all
+  // night after Friday and Saturday, about every 20 minutes.
+  const RAIL_OPEN = 6 * 3600;
+  const NIGHT_LINES = new Set(['M1A', 'M1B', 'M2', 'M4', 'M5', 'M6', 'M7']), NIGHT_WAIT = 600;
   let tgCache = null;
 
   function istanbulClock() {
@@ -341,11 +347,48 @@
     return lo;
   }
 
+  // Position of each stop along a drawn line, so a ride can be drawn on the real track or road.
+  function measureShape(shape, pts) {
+    if (!shape || shape.length < 2) return null;
+    const cum = [0], k = Math.cos(41 * Math.PI / 180);
+    for (let i = 1; i < shape.length; i++) cum.push(cum[i - 1] + hav(shape[i - 1][0], shape[i - 1][1], shape[i][0], shape[i][1]));
+    const project = (p, from) => {
+      let best = Infinity, at = from;
+      for (let i = 1; i < shape.length; i++) {
+        if (cum[i] < from) continue;
+        const a = shape[i - 1], b = shape[i], dx = (b[1] - a[1]) * k, dy = b[0] - a[0], L = dx * dx + dy * dy;
+        let t = L ? ((p[1] - a[1]) * k * dx + (p[0] - a[0]) * dy) / L : 0;
+        const seg = cum[i] - cum[i - 1], t0 = seg > 0 ? Math.max(0, (from - cum[i - 1]) / seg) : 0;
+        t = Math.max(t0, Math.min(1, t));
+        const d = hav(p[0], p[1], a[0] + dy * t, a[1] + (b[1] - a[1]) * t);
+        if (d < best - 1) { best = d; at = cum[i - 1] + seg * t; }
+      }
+      return { at, off: best };
+    };
+    const pos = []; let from = 0;
+    for (const p of pts) { const r = project(p, from); if (r.off > 400) return null; pos.push(r.at); from = r.at; }
+    return { shape, cum, pos };
+  }
+  function sliceShape(m, qa, qb) {
+    const lo = Math.min(m.pos[qa], m.pos[qb]), hi = Math.max(m.pos[qa], m.pos[qb]), out = [];
+    const at = d => {
+      let i = Math.max(1, lowerBound(m.cum, d)); i = Math.min(i, m.cum.length - 1);
+      const seg = m.cum[i] - m.cum[i - 1], t = seg > 0 ? (d - m.cum[i - 1]) / seg : 0, a = m.shape[i - 1], b = m.shape[i];
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    };
+    out.push(at(lo));
+    for (let i = 0; i < m.cum.length; i++) if (m.cum[i] > lo && m.cum[i] < hi) out.push(m.shape[i]);
+    out.push(at(hi));
+    return m.pos[qa] <= m.pos[qb] ? out : out.reverse();
+  }
+
   function buildTransitGraph(lines, busNet) {
     if (tgCache && tgCache.lines === lines && tgCache.busNet === busNet) return tgCache;
     const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const hubs = [], railHubs = [], occs = [], patterns = [];
     const hasBus = !!(busNet && busNet.patterns && busNet.patterns.length && busNet.stops);
+    const ferry = (busNet && busNet.ferry) || null;
+    const metrobus = lines.find(l => l.type === 'metrobus');
 
     function railHubFor(st) {
       for (const h of railHubs) {
@@ -366,13 +409,19 @@
       });
     }
 
-    // Rail and Metrobüs patterns. Each line gets one pattern per direction.
+    const ferryHubStart = hubs.length;
+    if (ferry) ferry.stops.forEach((s, i) => hubs.push({ kind: 'ferry', name: s[0], lat: s[1], lon: s[2], dir: '', idx: ferryHubStart + i, stopIdx: i }));
+
+    // Rail patterns. Metrobüs uses its real timetable (routes 34*) when the bus network is loaded. Each line gets one pattern per direction.
     lines.forEach((line, li) => {
+      if (hasBus && line.type === 'metrobus') return;
       const open = [];
       line.stations.forEach((st, si) => { if (st.open !== false) open.push({ st, si, hub: railHubFor(st) }); });
       if (open.length < 2) return;
       const speedMpm = (RAIL_SPEED_OVERRIDE[line.code] || TRANSIT_SPEED[line.type] || 30) * 1000 / 60;
-      [open, open.slice().reverse()].forEach(dirOpen => {
+      const fwd = measureShape(line.geo, open.map(o => [o.st.lat, o.st.lon])) || measureShape(line.geo.slice().reverse(), open.map(o => [o.st.lat, o.st.lon]));
+      [open, open.slice().reverse()].forEach((dirOpen, back) => {
+        const track = fwd && { shape: fwd.shape, cum: fwd.cum, pos: back ? fwd.pos.slice().reverse() : fwd.pos };
         const offs = [0];
         for (let i = 1; i < dirOpen.length; i++) {
           const a = dirOpen[i - 1].st, b = dirOpen[i].st;
@@ -386,7 +435,7 @@
         });
         patterns.push({
           kind: 'rail', lineIdx: li, code: line.code, lineName: line.name, type: line.type, typeLabel: line.typeLabel,
-          color: line.color, waitSec: (TRANSIT_WAIT[line.type] || 5) * 60, headsign: dirOpen[dirOpen.length - 1].st.name, offs, occs: occsP,
+          color: line.color, waitSec: (TRANSIT_WAIT[line.type] || 5) * 60, headsign: dirOpen[dirOpen.length - 1].st.name, offs, occs: occsP, track,
         });
       });
     });
@@ -394,7 +443,7 @@
     // İETT bus patterns.
     if (hasBus) {
       busNet.patterns.forEach(bp => {
-        const routeIdx = bp[0], headsign = bp[1], dir = bp[2], stopIdxs = bp[3], offs = bp[4], wd = bp[5] || [], we = bp[6] || [];
+        const routeIdx = bp[0], headsign = bp[1], dir = bp[2], stopIdxs = bp[3], offs = bp[4], wd = bp[5] || [], sat = bp[6] || [], sun = bp[7] || [];
         if (!stopIdxs || stopIdxs.length < 2) return;
         const route = busNet.routes[routeIdx] || ['Bus', ''];
         const pidx = patterns.length, occsP = [];
@@ -407,13 +456,29 @@
           occsP.push(occ);
         }
         if (!valid) { occs.length -= occsP.length; return; }
-        const span = wd.length > 1 ? (wd[wd.length - 1] - wd[0]) / (wd.length - 1) : 1200;
+        const mb = METROBUS_ROUTE.test(route[0]);
         patterns.push({
-          kind: 'bus', routeIdx, code: route[0], lineName: route[1] || headsign, type: 'bus', typeLabel: 'Bus', color: BUS_COLOR,
-          headsign, dir, offs: offs.slice(), wd, we, headway: Math.max(180, Math.min(2400, span)), occs: occsP,
+          kind: 'bus', routeIdx, code: route[0], lineName: route[1] || headsign, type: mb ? 'metrobus' : 'bus', typeLabel: mb ? 'Metrobüs' : 'Bus', color: mb && metrobus ? metrobus.color : BUS_COLOR,
+          headsign, dir, offs: offs.slice(), days: [sun, wd, wd, wd, wd, wd, sat], occs: occsP,
+          geo: mb && metrobus ? metrobus.geo : null,
         });
       });
     }
+
+    // Ferries: every pier-to-pier pattern with its own timetable and sailing track.
+    if (ferry) ferry.patterns.forEach((fp, fi) => {
+      const line = ferry.lines[fp[0]], pidx = patterns.length;
+      const occsP = fp[2].map((si, seq) => {
+        const s = ferry.stops[si];
+        occs.push({ lat: s[1], lon: s[2], name: s[0], dir: '', hub: ferryHubStart + si, pattern: pidx, seq });
+        return occs.length - 1;
+      });
+      patterns.push({
+        kind: 'ferry', ferryIdx: fi, lineIdx: fp[0], code: 'Ferry', lineName: line.name + ' (' + line.operator + ')', operator: line.operator, type: 'ferry', typeLabel: 'Ferry', color: line.color,
+        headsign: fp[1], offs: fp[3], days: fp[5].map(i => fp[4][i]), occs: occsP,
+        track: measureShape(fp[6], fp[2].map(si => [ferry.stops[si][1], ferry.stops[si][2]])),
+      });
+    });
 
     const N = occs.length, H = hubs.length;
     const occPattern = new Int32Array(N), occSeq = new Int32Array(N), occHub = new Int32Array(N);
@@ -488,42 +553,44 @@
       return out;
     }
 
-    const stats = { hubs: H, railHubs: railHubCount, busHubs: H - railHubCount, occurrences: N, patterns: patterns.length, walkEdges };
+    const stats = { hubs: H, railHubs: railHubCount, busHubs: ferryHubStart - railHubCount, ferryHubs: H - ferryHubStart, occurrences: N, patterns: patterns.length, walkEdges };
     tgCache = { lines, busNet: busNet || null, hubs, occs, patterns, N, H, S: N + H, T: N + H + 1, total: N + H + 2,
       occPattern, occSeq, occHub, rideTo, rideCost, rideDist, hubFirstOcc, boardNext, walkAdj, accessHubs, stats };
     if (typeof performance !== 'undefined') { tgCache.buildMs = Math.round(performance.now() - t0); stats.buildMs = tgCache.buildMs; }
     return tgCache;
   }
 
-  function busWait(pattern, seq, clockSec, day) {
-    const off = pattern.offs[seq] || 0;
-    const now = ((clockSec % 86400) + 86400) % 86400;
-    const weekday = day >= 1 && day <= 5;
-    const lists = weekday ? [pattern.wd, pattern.we] : [pattern.we, pattern.wd];
-    let best = Infinity;
-    for (let li = 0; li < lists.length; li++) {
-      const arr = lists[li];
+  // Next departures (seconds after today's midnight) from stop `seq`, at or after `clockSec` (which may pass midnight).
+  // Yesterday's late trips and tomorrow's first trips are included.
+  function nextDepartures(pattern, seq, clockSec, day, count) {
+    const off = pattern.offs[seq] || 0, first = Math.floor(clockSec / DAY) - 1, out = [];
+    for (let d = first; d <= first + 2 && out.length < count; d++) {
+      const arr = pattern.days[(((day + d) % 7) + 7) % 7];
       if (!arr || !arr.length) continue;
-      const idx = lowerBound(arr, now - off - 45);
-      if (idx < arr.length) {
-        const w = arr[idx] + off - now;
-        if (w >= 0 && w < best) best = w;
-      }
-      // A late trip from the previous day can still be running after midnight.
-      if (now < 4 * 3600) {
-        const w = arr[arr.length - 1] + off + 86400 - now;
-        if (w >= 0 && w < best) best = w;
-      }
-      if (best < Infinity) break;
+      const shift = d * DAY + off;
+      for (let i = lowerBound(arr, clockSec - shift); i < arr.length && out.length < count; i++) out.push(arr[i] + shift);
     }
-    if (best <= 90 * 60) return Math.max(0, best) + 30; // 30 s to reach the stop and board
-    // No nearby scheduled trip (late night or a gap in service). Use a cautious estimate.
-    return Math.max(180, Math.min(1500, pattern.headway * 0.5 + 180));
+    return count > 1 ? out.sort((x, y) => x - y) : out;
   }
 
+  // Seconds until the passenger can board. Infinity when nothing runs in the next day.
   function boardWait(pattern, seq, clockSec, day) {
-    if (pattern.kind !== 'bus') return pattern.waitSec + 30;
-    return busWait(pattern, seq, clockSec, day);
+    if (pattern.days) {
+      let best = Infinity;
+      const off = pattern.offs[seq] || 0, today = Math.floor(clockSec / DAY);
+      for (let d = today - 1; d <= today + 1; d++) {
+        const arr = pattern.days[(((day + d) % 7) + 7) % 7];
+        if (!arr || !arr.length) continue;
+        const want = clockSec - d * DAY - off, i = lowerBound(arr, want);
+        if (i < arr.length && arr[i] - want < best) best = arr[i] - want;
+      }
+      return best;
+    }
+    const now = ((clockSec % DAY) + DAY) % DAY;
+    if (now >= RAIL_OPEN) return pattern.waitSec + 30;
+    const dow = (((day + Math.floor(clockSec / DAY)) % 7) + 7) % 7;
+    if ((dow === 6 || dow === 0) && NIGHT_LINES.has(pattern.code)) return NIGHT_WAIT;
+    return RAIL_OPEN - now + pattern.waitSec;
   }
 
   function walkOnlyResult(from, to) {
@@ -544,7 +611,7 @@
     const { hubs, occs, patterns, N, H, S, T, total, occPattern, occSeq, occHub, rideTo, rideCost, rideDist, hubFirstOcc, boardNext, walkAdj, accessHubs } = tg;
     const clock = (opts && opts.clock) || istanbulClock();
     const boardPenalty = (opts && opts.boardPenalty != null) ? opts.boardPenalty : BOARD_PENALTY;
-    const departSec = clock.sec, day = clock.day;
+    const departSec = clock.sec, day = clock.day, without = new Set((opts && opts.without) || []);
     const hubCoords = h => ({ name: hubs[h].name, lat: hubs[h].lat, lon: hubs[h].lon, hubKind: hubs[h].kind, dir: hubs[h].dir || '' });
 
     const startHubs = accessHubs(from.lat, from.lon), endHubs = accessHubs(to.lat, to.lon);
@@ -552,21 +619,24 @@
     const canWalkOnly = directTime <= 2400;
     if (!startHubs.length) {
       if (canWalkOnly) return walkOnlyResult(from, to);
-      return { error: 'No bus, metro, tram or Metrobüs stop within 2.8 km of the starting point. Walking and driving work inside central Istanbul.' };
+      return { error: 'No bus, metro, tram, Metrobüs or ferry stop within 2.8 km of the starting point. Walking and driving work inside central Istanbul.' };
     }
     if (!endHubs.length) {
       if (canWalkOnly) return walkOnlyResult(from, to);
-      return { error: 'No bus, metro, tram or Metrobüs stop within 2.8 km of the destination. Walking and driving work inside central Istanbul.' };
+      return { error: 'No bus, metro, tram, Metrobüs or ferry stop within 2.8 km of the destination. Walking and driving work inside central Istanbul.' };
     }
 
     const dist = new Float64Array(total).fill(Infinity), parent = new Int32Array(total).fill(-1), pEdge = new Array(total).fill(null), closed = new Uint8Array(total);
     const endCost = new Float64Array(H).fill(Infinity), endDist = new Float64Array(H);
     for (const e of endHubs) { endCost[e.hub] = e.cost; endDist[e.hub] = e.dist; }
     const heap = new MinHeap();
+    // `dist` is what the planner minimises (it dislikes walking and changes); `secs` is the real elapsed time.
+    const secs = new Float64Array(total);
+    const skip = without.size ? patterns.map(p => without.has(p.type)) : null;
     dist[S] = 0; heap.push(0, S);
-    const relax = (u, v, cost, edge) => {
+    const relax = (u, v, cost, edge, real) => {
       const nd = dist[u] + cost;
-      if (nd < dist[v]) { dist[v] = nd; parent[v] = u; pEdge[v] = edge; heap.push(nd, v); }
+      if (nd < dist[v]) { dist[v] = nd; secs[v] = secs[u] + (real == null ? cost : real); parent[v] = u; pEdge[v] = edge; heap.push(nd, v); }
     };
 
     while (heap.size) {
@@ -576,7 +646,7 @@
       closed[u] = 1;
       const du = dist[u];
       if (u === S) {
-        for (const e of startHubs) relax(S, N + e.hub, e.cost, { kind: 'start', time: e.time, dist: e.dist, hub: e.hub });
+        for (const e of startHubs) relax(S, N + e.hub, e.cost, { kind: 'start', time: e.time, dist: e.dist, hub: e.hub }, e.time);
       } else if (u < N) {
         const v = rideTo[u];
         if (v >= 0) relax(u, v, rideCost[u], { kind: 'ride', cost: rideCost[u], dist: rideDist[u] });
@@ -584,10 +654,11 @@
         relax(u, N + hub, 0, { kind: 'alight', hub });
       } else if (u < N + H) {
         const h = u - N;
-        if (endCost[h] < Infinity) relax(u, T, endCost[h], { kind: 'end', time: endCost[h], dist: endDist[h], hub: h });
+        if (endCost[h] < Infinity) relax(u, T, endCost[h], { kind: 'end', time: endCost[h] / ACCESS_COMFORT, dist: endDist[h], hub: h }, endCost[h] / ACCESS_COMFORT);
         for (let occ = hubFirstOcc[h]; occ !== -1; occ = boardNext[occ]) {
-          const wait = boardWait(patterns[occPattern[occ]], occSeq[occ], departSec + du, day);
-          relax(u, occ, wait + boardPenalty, { kind: 'board', wait, penalty: boardPenalty });
+          if (closed[occ] || rideTo[occ] < 0 || (skip && skip[occPattern[occ]])) continue;
+          const wait = boardWait(patterns[occPattern[occ]], occSeq[occ], departSec + secs[u], day);
+          if (wait < Infinity) relax(u, occ, wait + boardPenalty, { kind: 'board', wait, at: secs[u] + wait }, wait);
         }
         const adj = walkAdj[h];
         for (let k = 0; k < adj.length; k++) {
@@ -641,14 +712,21 @@
           if (q === eOcc.seq) break;
         }
         const stops = Math.abs(eOcc.seq - sOcc.seq);
+        let drawn = p.track ? sliceShape(p.track, sOcc.seq, eOcc.seq) : null;
+        if (!drawn && p.geo) { // Metrobüs routes share one road; either direction of the line fits
+          const m = measureShape(p.geo, rc) || measureShape(p.geo.slice().reverse(), rc);
+          if (m) drawn = sliceShape(m, 0, rc.length - 1);
+        }
+        if (drawn && drawn.length > 1) { const a = rc[0], b = rc[rc.length - 1]; rc.length = 0; rc.push(a, ...drawn, b); }
+        const board = departSec + e.at, timed = !!p.days;
         const leg = p.kind === 'bus' ? {
-          kind: 'ride', type: 'bus', typeLabel: 'Bus', code: p.code, lineName: p.lineName, color: p.color, headsign: p.headsign,
+          kind: 'ride', type: p.type, typeLabel: p.typeLabel, code: p.code, lineName: p.lineName, color: p.color, headsign: p.headsign,
           from: { name: sOcc.name, lat: sOcc.lat, lon: sOcc.lon, dir: sOcc.dir }, to: { name: eOcc.name, lat: eOcc.lat, lon: eOcc.lon, dir: eOcc.dir },
-          toName: p.headsign, stops, time: rideTime + wait + (e.penalty || 0), rideTime, wait, dist: 0, coords: rc, patternIdx: occPattern[boardOcc],
+          toName: p.headsign, stops, time: rideTime + wait, rideTime, wait, board, alight: board + rideTime, timed, dist: 0, coords: rc, patternIdx: occPattern[boardOcc],
         } : {
           kind: 'ride', type: p.type, typeLabel: p.typeLabel, code: p.code, lineName: p.lineName, color: p.color,
           from: { name: sOcc.name, lat: sOcc.lat, lon: sOcc.lon }, to: { name: eOcc.name, lat: eOcc.lat, lon: eOcc.lon },
-          headsign: p.headsign, toName: eOcc.name, stops, time: rideTime + wait + (e.penalty || 0), rideTime, wait, dist: 0, coords: rc, lineIdx: p.lineIdx, patternIdx: occPattern[boardOcc],
+          headsign: p.headsign, operator: p.operator || '', toName: eOcc.name, stops, time: rideTime + wait, rideTime, wait, board, alight: board + rideTime, timed, dist: 0, coords: rc, lineIdx: p.lineIdx, patternIdx: occPattern[boardOcc],
         };
         if (legs.length && legs[legs.length - 1].kind === 'ride' && !pendingTransfer) {
           const prev = legs[legs.length - 1], same = prev.to.name === leg.from.name || hav(prev.to.lat, prev.to.lon, leg.from.lat, leg.from.lon) < 30;
@@ -704,7 +782,7 @@
       if (leg.kind === 'ride') {
         rideCount++;
         walkTime += 0; waitTime += leg.wait;
-        text = 'Take ' + leg.code + ' ' + (leg.type === 'bus' ? 'bus' : leg.typeLabel) + ' toward ' + (leg.headsign || leg.to.name) + ', get off at ' + leg.to.name;
+        text = 'Take ' + (leg.type === 'ferry' ? leg.operator + ' ferry' : leg.code + ' ' + (leg.type === 'bus' ? 'bus' : leg.typeLabel)) + ' toward ' + (leg.headsign || leg.to.name) + ', get off at ' + leg.to.name;
         detail = leg.stops + (leg.stops === 1 ? ' stop' : ' stops') + ' · ' + Math.max(1, Math.round(leg.rideTime / 60)) + ' min' + (leg.wait > 0 ? ' · wait ~' + Math.max(1, Math.round(leg.wait / 60)) + ' min' : '');
         maneuver = 'ride';
       } else if (leg.kind === 'transfer') {
@@ -729,5 +807,53 @@
       transfers: Math.max(0, rideCount - 1), walkOnly: false, walkTime, waitTime, departSec };
   }
 
-  window.IstanbulRouting = { hav, bearing, routeRoad, ensureRoads, routeTransit, buildTransitGraph, transitStats: () => tgCache ? tgCache.stats : null, isEmptyRoadName: n => EMPTY_NAMES.has(n || '') };
+  // Several sensible ways to make the trip, soonest arrival first.
+  function transitOptions(lines, from, to, busNet, opts) {
+    const o = Object.assign({}, opts); o.clock = o.clock || istanbulClock();
+    const without = o.without || [];
+    const tries = [{}, { boardPenalty: 30 }, { boardPenalty: 700 }, { boardPenalty: 1500 }, { without: without.concat('bus') }, { without: without.concat('ferry') }];
+    const seen = new Set(), found = [];
+    let error = null;
+    for (const t of tries) {
+      const res = routeTransit(lines, from, to, busNet, Object.assign({}, o, t));
+      if (res.error) { error = error || res.error; continue; }
+      const key = res.legs.filter(l => l.kind === 'ride').map(l => l.code + (l.operator || '') + '>' + l.to.name).join('|');
+      if (seen.has(key)) continue;
+      seen.add(key); found.push(res);
+    }
+    if (!found.length) return { error };
+    found.sort((a, b) => a.duration - b.duration || a.rides - b.rides);
+    // Leave out options that are much slower without being simpler or needing less walking.
+    const quickest = found[0], usable = found.filter(f => f === quickest || (!f.walkOnly && f.walkTime <= Math.max(1200, quickest.walkTime + 420)));
+    found.length = 0; found.push(...usable);
+    const best = found[0], minRides = Math.min(...found.map(f => f.rides)), minWalk = Math.min(...found.map(f => f.walkTime));
+    const list = found.filter(f => f === best || (f.duration <= best.duration * 1.8 + 600 && (f.rides === minRides || f.walkTime === minWalk || f.duration <= best.duration * 1.35 + 300))).slice(0, 4);
+    list.forEach((f, i) => {
+      f.label = i === 0 ? 'Fastest' : f.rides === minRides && best.rides > minRides ? 'Fewest changes' : f.walkTime === minWalk && best.walkTime - f.walkTime > 90 ? 'Less walking'
+        : !f.legs.some(l => l.type === 'bus') && best.legs.some(l => l.type === 'bus') ? 'No bus' : 'Alternative';
+    });
+    return { options: list };
+  }
+
+  // Next timetable departures from every stop within `radius` metres, grouped by line and direction.
+  function departuresNear(lines, busNet, lat, lon, radius, types, clock, perLine) {
+    const tg = buildTransitGraph(lines, busNet), c = clock || istanbulClock(), rows = new Map();
+    for (let h = 0; h < tg.H; h++) {
+      const hub = tg.hubs[h];
+      if (Math.abs(hub.lat - lat) > 0.01 || hav(hub.lat, hub.lon, lat, lon) > radius) continue;
+      for (let occ = tg.hubFirstOcc[h]; occ !== -1; occ = tg.boardNext[occ]) {
+        const p = tg.patterns[tg.occPattern[occ]];
+        if (!p.days || types.indexOf(p.type) < 0 || tg.rideTo[occ] < 0) continue;
+        const key = p.code + '|' + (p.operator || '') + '|' + p.headsign;
+        let row = rows.get(key);
+        if (!row) rows.set(key, row = { code: p.code, type: p.type, color: p.color, headsign: p.headsign, operator: p.operator || '', stop: hub.name, routeIdx: p.routeIdx, lineIdx: p.lineIdx, times: [] });
+        row.times.push(...nextDepartures(p, tg.occSeq[occ], c.sec, c.day, perLine || 3).filter(t => t < c.sec + 20 * 3600));
+      }
+    }
+    const list = Array.from(rows.values());
+    list.forEach(r => { r.times = Array.from(new Set(r.times.map(t => Math.floor(t / 60) * 60))).sort((a, b) => a - b).slice(0, perLine || 3); });
+    return list.filter(r => r.times.length).sort((a, b) => a.times[0] - b.times[0]);
+  }
+
+  window.IstanbulRouting = { hav, bearing, routeRoad, ensureRoads, routeTransit, transitOptions, departuresNear, istanbulClock, buildTransitGraph, transitStats: () => tgCache ? tgCache.stats : null, isEmptyRoadName: n => EMPTY_NAMES.has(n || '') };
 })();
