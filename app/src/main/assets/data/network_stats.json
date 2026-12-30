@@ -1,0 +1,22 @@
+{
+  "walk": {
+    "nodes": 905321,
+    "nodes_source": 905321,
+    "edges": 2029422,
+    "ways": 174017,
+    "names": 23814,
+    "length_km": 25002,
+    "missing_node_refs": 0
+  },
+  "drive": {
+    "nodes": 686753,
+    "nodes_source": 686753,
+    "edges": 1270572,
+    "ways": 132094,
+    "names": 23265,
+    "length_km": 20996,
+    "missing_node_refs": 0
+  },
+  "pois": 4748,
+  "seconds": 120.2
+}

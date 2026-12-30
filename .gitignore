@@ -1,0 +1,10 @@
+# Build outputs
+build/
+*.apk
+*.idsig
+
+# Large raw source data (download separately)
+data-src/gtfs/
+data-src/pmtiles/
+data-src/*.zip
+data-src/*.pbf

@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0D6E78">
+  <meta name="color-scheme" content="light">
+  <title>İstanbul Offline — Map, Routes & Transit</title>
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230B3A44'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%23fff' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%23F0856B'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="map" aria-label="Offline map of Istanbul"></div>
+
+<!-- Icon sprite -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5M3 17l9 4 9-4"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6z"/><path d="M9 4v14M15 6v14"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8.2 17.2C13 16 11 11 15.5 9.2M18 8.5v4"/></symbol>
+  <symbol id="i-transit" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="15" rx="3.2"/><path d="M5 11h14M8 22l1.8-3.5M16 22l-1.8-3.5"/><circle cx="9" cy="14.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="14.5" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-bus" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="15" rx="3.2"/><path d="M4 11h16M8 21v-3M16 21v-3"/><circle cx="8.2" cy="14.5" r="1" fill="currentColor" stroke="none"/><circle cx="15.8" cy="14.5" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4v15M7 4L3.5 7.5M7 4l3.5 3.5M17 20V5M17 20l-3.5-3.5M17 20l3.5-3.5"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-walk" viewBox="0 0 24 24"><circle cx="13" cy="4.5" r="2"/><path d="M10.5 21l2-6-3-3 1.5-5 4 2 2.5 3M9 13l-2.5 5M12.5 15l3.5 6"/></symbol>
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M4 16v-3l2-5.5A2 2 0 018 6h8a2 2 0 011.9 1.4L20 13v3"/><path d="M3 16h18v3H3zM6 19v1.5M18 19v1.5M6.5 13.5h11"/><circle cx="7.5" cy="16" r=".9" fill="currentColor" stroke="none"/><circle cx="16.5" cy="16" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.1 7-11.5A7 7 0 105 9.5C5 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+  <symbol id="i-navigation" viewBox="0 0 24 24"><path d="M12 2l7.5 19-7.5-4.2L4.5 21 12 2z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h12l-2.2 4L17 12H5"/></symbol>
+  <symbol id="i-landmark" viewBox="0 0 24 24"><path d="M3 21h18M4 9h16M12 3L3 8h18L12 3zM6 9v8M10 9v8M14 9v8M18 9v8M4 21v-2h16v2"/></symbol>
+  <symbol id="i-mosque" viewBox="0 0 24 24"><path d="M12 2.5c1.6 1.8 4.5 3.6 4.5 6.2 0 1.5-.9 2.6-1.8 3.3H9.3C8.4 11.3 7.5 10.2 7.5 8.7c0-2.6 2.9-4.4 4.5-6.2z"/><path d="M5 21V11.8c0-1.1 1.3-1.8 2.5-1.8h9c1.2 0 2.5.7 2.5 1.8V21M3 21h18M10 21v-4.5a2 2 0 014 0V21M3 9V5.5M21 9V5.5M5 7.5h2M17 7.5h2"/></symbol>
+  <symbol id="i-museum" viewBox="0 0 24 24"><path d="M3 21h18M4 8h16M12 3L3 8h18L12 3zM6 8v10M10 8v10M14 8v10M18 8v10M4 21v-2h16v2"/></symbol>
+  <symbol id="i-park" viewBox="0 0 24 24"><path d="M12 21v-6M12 3c-3.8 0-6.5 3-6.5 6.2 0 2.3 1.3 4.2 3.2 5.1h6.6c1.9-.9 3.2-2.8 3.2-5.1C18.5 6 15.8 3 12 3z"/><path d="M7 15c-1.8.5-3 2-3 3.5h7M17 15c1.8.5 3 2 3 3.5h-7"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l1 13H4L5 8z"/><path d="M9 9V6a3 3 0 016 0v3"/></symbol>
+  <symbol id="i-building" viewBox="0 0 24 24"><path d="M4 21V5l8-2 8 2v16M2 21h20M8 8h2M14 8h2M8 12h2M14 12h2M8 16h2M14 16h2M11 21v-3h2v3"/></symbol>
+  <symbol id="i-theater" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 9h.2M16 9h.2M8 14c1.2 1.4 2.5 2 4 2s2.8-.6 4-2"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16zM5 16l.6 1.4L7 18l-1.4.6L5 20l-.6-1.4L3 18l1.4-.6L5 16z"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-turn-right" viewBox="0 0 24 24"><path d="M7 20v-8a4 4 0 014-4h8M14 3l5 5-5 5"/></symbol>
+  <symbol id="i-turn-left" viewBox="0 0 24 24"><path d="M17 20v-8a4 4 0 00-4-4H5M10 3L5 8l5 5"/></symbol>
+  <symbol id="i-slight-right" viewBox="0 0 24 24"><path d="M6 20l6-9h7M14 5l5 6-7 2"/></symbol>
+  <symbol id="i-slight-left" viewBox="0 0 24 24"><path d="M18 20l-6-9H5M10 5L5 11l7 2"/></symbol>
+  <symbol id="i-uturn" viewBox="0 0 24 24"><path d="M8 20V9a4 4 0 018 0v10M12 15l4 5 4-5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5-12-7.5z"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3l10 18H2L12 3zM12 9v5M12 17.5v.2"/></symbol>
+</svg>
+
+<div class="ui" id="ui">
+  <!-- Top overlay -->
+  <header class="top" id="top">
+    <div class="brand-row">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="20" fill="#0D6E78"/><path d="M20 8c-6 0-10.5 4.3-10.5 10.2 0 7.3 10.5 14.3 10.5 14.3s10.5-7 10.5-14.3C30.5 12.3 26 8 20 8z" fill="#fff"/><circle cx="20" cy="18" r="3.8" fill="#F26B4A"/><path d="M5 31c4-2.2 7-2.2 10 0s6 2.2 10 0 6-2.2 10 0" fill="none" stroke="#BFE3EC" stroke-width="2" stroke-linecap="round" opacity=".85"/></svg>
+        </span>
+        <span class="brand-text"><strong>istanbul</strong><small>offline map &amp; transit</small></span>
+      </div>
+      <div class="brand-tools">
+        <div class="status-pill"><span class="status-dot"></span>Offline</div>
+        <button class="about-btn" id="aboutBtn" aria-label="About and data sources" title="About and data sources"><svg class="ic"><use href="#i-info"/></svg></button>
+      </div>
+    </div>
+    <button class="search-trigger" id="searchTrigger" aria-label="Search places, stops and lines">
+      <svg class="ic"><use href="#i-search"/></svg>
+      <span>Search places, stops, bus numbers &amp; lines</span>
+      <kbd>⌘K</kbd>
+    </button>
+    <div class="chips" id="categoryChips" role="tablist" aria-label="Place categories"></div>
+  </header>
+
+  <!-- Map controls -->
+  <div class="map-controls" id="mapControls">
+    <div class="ctrl-stack">
+      <button class="map-btn" id="zoomIn" aria-label="Zoom in"><svg class="ic"><use href="#i-plus"/></svg></button>
+      <button class="map-btn" id="zoomOut" aria-label="Zoom out"><svg class="ic"><use href="#i-minus"/></svg></button>
+      <button class="map-btn" id="btnLocate" aria-label="Show my location"><svg class="ic"><use href="#i-locate"/></svg></button>
+    </div>
+    <button class="map-btn overlay-btn" id="btnOverlay" aria-label="Show transit network"><svg class="ic"><use href="#i-layers"/></svg><span id="overlayLabel">Transit</span></button>
+  </div>
+
+  <!-- Explore carousel -->
+  <section class="carousel" id="carousel" aria-label="Popular places">
+    <div class="carousel-head"><span id="carouselTitle">Popular in Istanbul</span><small id="carouselCount"></small></div>
+    <div class="carousel-track" id="carouselTrack"></div>
+  </section>
+
+  <div class="scrim" id="scrim"></div>
+
+  <!-- Place / station / stop sheet -->
+  <section class="sheet sheet-place" id="sheet-place" aria-label="Details">
+    <div class="sheet-grab"></div>
+    <div id="placeContent"></div>
+  </section>
+
+  <!-- Route planner sheet -->
+  <section class="sheet sheet-routes" id="sheet-routes" aria-label="Plan a trip">
+    <div class="sheet-grab"></div>
+    <div class="sheet-pad">
+      <div class="sheet-head">
+        <div><div class="eyebrow">ROUTE PLANNER</div><h2>Plan your trip</h2></div>
+        <button class="icon-btn" data-close="routes" aria-label="Close route planner"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="route-form">
+        <div class="loc-fields">
+          <button class="loc-line" id="fromField" aria-label="Choose starting point">
+            <span class="loc-dot from"></span>
+            <span class="loc-text"><small>From</small><strong id="fromLabel">Choose start</strong></span>
+          </button>
+          <span class="loc-connector"></span>
+          <button class="loc-line" id="toField" aria-label="Choose destination">
+            <span class="loc-dot to"></span>
+            <span class="loc-text"><small>To</small><strong id="toLabel">Choose destination</strong></span>
+          </button>
+        </div>
+        <button class="swap-btn" id="swapBtn" aria-label="Swap start and destination"><svg class="ic"><use href="#i-swap"/></svg></button>
+      </div>
+      <div class="mode-seg" id="modeSeg" role="tablist" aria-label="Travel mode">
+        <button data-mode="walk" role="tab"><svg class="ic"><use href="#i-walk"/></svg>Walk</button>
+        <button data-mode="drive" role="tab"><svg class="ic"><use href="#i-car"/></svg>Drive</button>
+        <button data-mode="transit" role="tab"><svg class="ic"><use href="#i-transit"/></svg>Transit</button>
+      </div>
+      <div id="routeResult" class="route-result" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- Public transport sheet -->
+  <section class="sheet sheet-transit" id="sheet-transit" aria-label="Public transport">
+    <div class="sheet-grab"></div>
+    <div class="transit-pad" id="transitContent"></div>
+  </section>
+
+  <!-- Bottom dock -->
+  <nav class="dock" id="dock" aria-label="Main navigation">
+    <button class="dock-btn active" data-tab="map"><svg class="ic"><use href="#i-map"/></svg><span>Map</span></button>
+    <button class="dock-btn" data-tab="routes"><svg class="ic"><use href="#i-route"/></svg><span>Routes</span></button>
+    <button class="dock-btn" data-tab="transit"><svg class="ic"><use href="#i-transit"/></svg><span>Transit</span></button>
+  </nav>
+
+  <!-- Turn-by-turn navigation -->
+  <div class="nav-panel" id="navPanel" aria-live="polite">
+    <div class="nav-top">
+      <div class="nav-card">
+        <div class="nav-icon" id="navIcon"></div>
+        <div class="nav-text">
+          <div class="eyebrow" id="navMode">NAVIGATION</div>
+          <div class="nav-instruction" id="navInstruction">Ready</div>
+          <div class="nav-sub" id="navSub"></div>
+        </div>
+      </div>
+      <div class="nav-topline">
+        <button class="nav-chip" id="navRecenter"><svg class="ic"><use href="#i-locate"/></svg>Recenter</button>
+        <span class="nav-chip static" id="navGps"><span class="status-dot"></span>GPS</span>
+      </div>
+    </div>
+    <div class="nav-bottom">
+      <div class="nav-stats">
+        <div><strong id="navTime">—</strong><small>remaining</small></div>
+        <div><strong id="navDist">—</strong><small>distance</small></div>
+      </div>
+      <div class="nav-actions">
+        <button class="btn ghost small" id="navDemo"><svg class="ic"><use href="#i-play"/></svg>Demo</button>
+        <button class="btn dark small" id="navEnd">End</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search / location picker -->
+  <div class="picker" id="picker" aria-hidden="true">
+    <div class="picker-head">
+      <button class="icon-btn" id="pickerBack" aria-label="Back"><svg class="ic"><use href="#i-chevron-left"/></svg></button>
+      <div class="picker-field">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input id="pickerInput" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Search places, stops, bus numbers &amp; lines">
+        <button id="pickerClear" class="picker-clear" aria-label="Clear search"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+    </div>
+    <div class="picker-title" id="pickerTitle"></div>
+    <div class="picker-body" id="pickerBody"></div>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<!-- About / credits -->
+<div class="modal" id="creditsModal" aria-hidden="true">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="About and data sources">
+    <div class="sheet-head">
+      <div><div class="eyebrow">ABOUT</div><h2>İstanbul Offline</h2></div>
+      <button class="icon-btn" id="creditsClose" aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <p class="modal-lead">A simple, complete offline map of Istanbul with walking and driving routes, bus, metro, Marmaray, tram and Metrobüs journey planning, and a searchable public transport network.</p>
+    <div class="credit-list">
+      <div><strong>Works offline</strong><span>The map tiles, street graph, places, bus routes, bus stops and timetables are stored on your phone. No account, no ads, no tracking.</span></div>
+      <div><strong>Maps</strong><span>© OpenStreetMap contributors. Vector tiles from Protomaps daily builds. Basemap style derived from Protomaps Basemaps (CC0).</span></div>
+      <div><strong>Public transport</strong><span>Metro, Marmaray, tram, funicular, cable car and Metrobüs line and station data from İBB Open Data and Metro İstanbul, compiled by MetroFlow. İETT bus routes, stops, timetables and departure times from İETT GTFS via İBB Open Data (YolAtlas conversion, İBB Open Data License). Ferry piers and lanes are shown for reference and are not used by the journey planner.</span></div>
+      <div><strong>Technology</strong><span>MapLibre GL JS, PMTiles, Manrope typeface. Journey times use the offline İETT timetable and estimated rail times. They do not use live traffic, live vehicle positions or live station notices.</span></div>
+    </div>
+    <p class="modal-foot">Map coverage: Istanbul province (27.95°–29.95° E, 40.72°–41.50° N), including both airports. Street walking and driving routes cover central Istanbul. Public transport planning covers the wider İETT and rail network. Bus times use the timetable; night service is limited. For a ferry trip, choose a pier on the map and walk or ride to it.</p>
+  </div>
+</div>
+
+<!-- Splash -->
+<div id="splash">
+  <div class="splash-inner">
+    <div class="splash-mark" aria-hidden="true">
+      <svg viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="58" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.2)"/>
+        <path d="M60 22c-17 0-30 12.2-30 29 0 21 30 41 30 41s30-20 30-41c0-16.8-13-29-30-29z" fill="#fff"/>
+        <circle cx="60" cy="51" r="11" fill="#F26B4A"/>
+        <path d="M16 94c11-6 20-6 29 0s19 6 29 0 19-6 29 0" fill="none" stroke="#8FD1DF" stroke-width="4.5" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <h1>istanbul</h1>
+    <p>Offline map, routes &amp; public transport</p>
+    <div class="splash-bar"><span></span></div>
+    <small id="splashMsg">Opening your offline city…</small>
+  </div>
+</div>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="vendor/pmtiles.js"></script>
+<script src="js/places.js"></script>
+<script src="js/routing.js"></script>
+<script src="js/app.js"></script>
+<script src="js/transit.js"></script>
+<script src="js/planner.js"></script>
+<script src="js/navigation.js"></script>
+</body>
+</html>
